@@ -1,0 +1,115 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  background-color: #0b0d12;
+  color: #f1f5f9;
+  --scrollbar-thumb: #475569;
+  --scrollbar-track: #131720;
+  accent-color: #f59e0b;
+}
+
+* {
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-width: thin;
+}
+
+@supports not (scrollbar-color: auto) {
+  * {
+    scrollbar-width: auto;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  background-color: #0b0d12;
+}
+
+/* Native <dialog> top-layer & scroll containment */
+dialog.cm-dialog {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  max-width: 100vw;
+  max-height: 100dvh;
+  overflow: visible;
+}
+
+dialog.cm-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.cm-dialog::backdrop {
+  background: rgba(5, 7, 11, 0.78);
+  backdrop-filter: blur(5px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+:where(button, a:any-link, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.chord-text {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.cm-range {
+  accent-color: #f59e0b;
+}
+
+.cm-blur-mask {
+  filter: blur(9px);
+  user-select: none;
+  pointer-events: none;
+}
+
+.cm-dna-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #3b455a transparent;
+}
+
+@supports not (scrollbar-color: auto) {
+  .cm-dna-scroll {
+    scrollbar-width: auto;
+  }
+  .cm-dna-scroll::-webkit-scrollbar {
+    height: 4px;
+  }
+  .cm-dna-scroll::-webkit-scrollbar-thumb {
+    background: #3b455a;
+    border-radius: 9999px;
+  }
+}
