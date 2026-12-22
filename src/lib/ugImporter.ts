@@ -409,7 +409,6 @@ function inferFirstChordKey(sections: SongSection[]): string | undefined {
 function applyCapoShapesToConcertPitch(
   song: Partial<Song>,
   sections: SongSection[],
-  keyFromUgMeta: boolean,
   warnings: string[],
 ): { song: Partial<Song>; sections: SongSection[] } {
   const capo = song.defaultCapo ?? 0;
@@ -421,9 +420,9 @@ function applyCapoShapesToConcertPitch(
   const nextSong: Partial<Song> = { ...song };
 
   if (nextSong.key) {
-    // UG JSON's tonality_name is sometimes already concert pitch (e.g. Wonderwall: F#m with capo 2 & Em7 shapes).
+    // UG metadata / live page header sometimes reports the concert key already (e.g. Wonderwall: F#m with capo 2 & Em7 shapes).
     const alreadyConcertKey =
-      keyFromUgMeta && firstChordKey !== undefined && transposeKey(firstChordKey, capo) === nextSong.key;
+      firstChordKey !== undefined && transposeKey(firstChordKey, capo) === nextSong.key;
     if (!alreadyConcertKey) {
       nextSong.key = transposeKey(nextSong.key, capo);
     }
@@ -491,7 +490,7 @@ export function parseUgOrTextImport(
 
         const rawResult = parseRawTextContent(content, meta, warnings);
         const finalResult = assumeCapoShapes
-          ? applyCapoShapesToConcertPitch(rawResult.song, rawResult.sections, Boolean(ugKey), warnings)
+          ? applyCapoShapesToConcertPitch(rawResult.song, rawResult.sections, warnings)
           : rawResult;
 
         return {
@@ -508,7 +507,7 @@ export function parseUgOrTextImport(
 
   const rawTextResult = parseRawTextContent(rawInput, {}, warnings);
   const finalTextResult = assumeCapoShapes
-    ? applyCapoShapesToConcertPitch(rawTextResult.song, rawTextResult.sections, false, warnings)
+    ? applyCapoShapesToConcertPitch(rawTextResult.song, rawTextResult.sections, warnings)
     : rawTextResult;
 
   return {

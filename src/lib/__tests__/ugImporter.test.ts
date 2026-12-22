@@ -150,4 +150,22 @@ Third repeated line goes here
     expect(result.sections[2].label).toContain('Chorus');
     expect(result.sections[2].chords).toBe('Em - C - G - D');
   });
+
+  it('handles DOM-fallback ChordPro payload where Key is already concert pitch and chords are Capo shapes', () => {
+    const raw = `{title: Wonderwall}
+{artist: Oasis}
+{key: F#m}
+{capo: 2}
+
+[Verse 1]
+Em7   G   Dsus4   A7sus4
+Today is gonna be the day`;
+
+    const result = parseUgOrTextImport(raw);
+    expect(result.song.title).toBe('Wonderwall');
+    expect(result.song.artist).toBe('Oasis');
+    expect(result.song.defaultCapo).toBe(2);
+    expect(result.song.key).toBe('F#m');
+    expect(result.sections[0].chords).toBe('F#m7 - A - Esus4 - B7sus4');
+  });
 });

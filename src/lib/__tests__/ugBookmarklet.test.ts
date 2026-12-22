@@ -32,10 +32,18 @@ describe('ugBookmarklet', () => {
     expect(decodeUgHashPayload(`${UG_IMPORT_HASH_PREFIX}`)).toBeNull();
   });
 
-  it('builds a javascript: bookmarklet pointing to the configured origin', () => {
+  it('builds a syntactically valid javascript: bookmarklet with 4-tier UG/DOM fallback', () => {
     const code = buildUgBookmarkletCode('http://127.0.0.1:5173/');
     expect(code.startsWith('javascript:(function(){')).toBe(true);
     expect(code).toContain('http://127.0.0.1:5173/#ug-import=');
+    expect(code).toContain('window.UGAPP');
     expect(code).toContain('.js-store');
+    expect(code).toContain('[data-content]');
+    expect(code).toContain('code pre');
+    expect(code).toContain('getSelection');
+
+    // Strip leading "javascript:" and ensure the generated JS compiles cleanly
+    const jsBody = code.slice('javascript:'.length);
+    expect(() => new Function(jsBody)).not.toThrow();
   });
 });
