@@ -168,4 +168,92 @@ Today is gonna be the day`;
     expect(result.song.key).toBe('F#m');
     expect(result.sections[0].chords).toBe('F#m7 - A - Esus4 - B7sus4');
   });
+
+  it('parses real pasted Ultimate Guitar HTML DOM (Second Chance, Key Cm, Capo 3, slash chord & trailing X noise)', () => {
+    const html = `<div class="K_wg0"><div class="nD-ZP"><div class="CCUPL"><span class="NC05z"><span>Tuning: </span><a href="https://www.ultimate-guitar.com/tools/tuner">E A D G B E</a></span><span class="NC05z"><span>Key: </span><span>Cm</span></span><span class="NC05z"><span>Capo: </span><span>3rd fret</span></span></div></div><div><section><code class="QsmqP"><pre class="k_vI3">[Intro]
+<span data-name="Am">Am</span> <span data-name="C">C</span> <span data-name="F">F</span>
+
+[Verse 1]
+<span data-name="Am">Am</span>             <span data-name="C">C</span>
+  <span>My</span> <span>eyes</span> <span>are</span> <span>open</span> <span>wide</span>
+<span data-name="F">F</span>
+<span>By</span> <span>the</span> <span>way,</span> <span>I</span> <span>made</span> <span>it</span>
+<span data-name="Am">Am</span>                   <span data-name="C">C</span>
+  <span>I</span> <span>watched</span> <span>the</span> <span>world</span>
+<span data-name="F">F</span>
+<span>I'm</span> <span>leaving</span> <span>today</span>
+
+[Pre-Chorus]
+<span data-name="G">G</span>                   <span data-name="Am">Am</span>                    <span data-name="F">F</span>
+ <span>Halley's</span> <span>comet</span>
+      <span data-name="C">C</span>               <span data-name="Csus2/B">Csus2/B</span>           <span data-name="G">G</span>
+<span>Why</span> <span>running</span> <span>in</span> <span>place?</span>
+            <span data-name="Am">Am</span>                       <span data-name="D">D</span>
+<span>Even</span> <span>the</span> <span>man</span> <span>in</span> <span>the</span> <span>moon</span>
+
+[Chorus]
+<span data-name="Am">Am</span>           <span data-name="C">C</span>               <span data-name="D">D</span>
+  <span>Tell</span> <span>my</span> <span>mother</span>
+                  <span data-name="F">F</span>
+<span>I've</span> <span>done</span> <span>the</span> <span>best</span> <span>I</span> <span>can</span>
+<span data-name="Am">Am</span>               <span data-name="C">C</span>                <span data-name="D">D</span>
+  <span>This</span> <span>is</span> <span>my</span> <span>life</span>
+              <span data-name="F">F</span>
+<span>I</span> <span>hope</span> <span>they</span> <span>understand</span>
+<span data-name="Am">Am</span>          <span data-name="C">C</span>                <span data-name="D">D</span>
+  <span>I'm</span> <span>not</span> <span>angry</span>
+<span data-name="F">F</span>
+<span>Second</span> <span>chance</span>
+
+[Chorus]
+<span data-name="Am">Am</span>           <span data-name="C">C</span>               <span data-name="D">D</span>
+  <span>Tell</span> <span>my</span> <span>mother</span>
+                  <span data-name="F">F</span>
+<span>I've</span> <span>done</span> <span>the</span> <span>best</span> <span>I</span> <span>can</span>
+<span data-name="Am">Am</span>               <span data-name="C">C</span>                <span data-name="D">D</span>
+  <span>This</span> <span>is</span> <span>my</span> <span>life</span>
+              <span data-name="F">F</span>
+<span>I</span> <span>hope</span> <span>they</span> <span>understand</span>
+<span data-name="Am">Am</span>          <span data-name="C">C</span>                <span data-name="D">D</span>
+  <span>I'm</span> <span>not</span> <span>angry</span>
+<span data-name="F">F</span>                                   <span data-name="D">D</span> <span data-name="F">F</span>
+<span>Second</span> <span>chance</span>
+
+[Outro]
+<span data-name="Am">Am</span>                       <span data-name="D">D</span>
+<span>Second</span> <span>chance</span>
+<span data-name="F">F</span>
+<span>Second</span> <span>chance</span>
+<div class="d8c-l">X</div></pre></code></section></div></div>`;
+
+    const result = parseUgOrTextImport(html);
+    expect(result.song.tuning).toBe('E A D G B E');
+    expect(result.song.key).toBe('Cm');
+    expect(result.song.defaultCapo).toBe(3);
+    expect(result.sections).toHaveLength(6);
+
+    // Intro: Am - C - F -> +3 HT concert pitch Cm - Eb - Ab
+    expect(result.sections[0].chords).toBe('Cm - Eb - Ab');
+
+    // Pre-Chorus: Csus2/B -> Ebsus2/D
+    expect(result.sections[2].chords).toContain('Ebsus2/D');
+
+    // Chorus 1: clean 3x alternating pair
+    expect(result.sections[3].bars).toBe('3x');
+    expect(result.sections[3].chords).toBe('Cm - Eb - F | Ab');
+
+    // Chorus 2: preserves ending variation (Ab - F - Ab)
+    expect(result.sections[4].chords).toContain('Ab - F - Ab');
+
+    // No stray "X" from <div class="d8c-l">X</div>
+    expect(result.sections[5].chords).toBe('Cm - F | Ab');
+    expect(result.sections.every((s) => !/\bX\b/.test(s.chords))).toBe(true);
+
+    // Live display with Capo 3 recovers original UG shapes
+    const { shapeKey, shapeSemitones } = computeEffectiveKeys(result.song.key!, 0, 3);
+    expect(shapeKey).toBe('Am');
+    expect(transposeProgression(result.sections[0].chords, shapeSemitones, shapeKey)).toBe(
+      'Am - C - F',
+    );
+  });
 });

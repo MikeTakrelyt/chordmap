@@ -175,10 +175,27 @@ function summarizeChordLines(lines: string[][]): { chords: string; bars: string 
     }
   }
 
-  // Collapse consecutive duplicate lines inside a section
+  // Collapse consecutive repeated 2-line pairs and single lines inside a section
+  // (e.g. Chorus with identical first two pairs and a varied ending line)
   const collapsed: string[] = [];
   let i = 0;
   while (i < lineStrings.length) {
+    if (i + 3 < lineStrings.length) {
+      const pair = `${lineStrings[i]} | ${lineStrings[i + 1]}`;
+      let pairRun = 1;
+      while (
+        i + (pairRun + 1) * 2 <= lineStrings.length &&
+        `${lineStrings[i + pairRun * 2]} | ${lineStrings[i + pairRun * 2 + 1]}` === pair
+      ) {
+        pairRun += 1;
+      }
+      if (pairRun > 1) {
+        collapsed.push(`${pair} (${pairRun}x)`);
+        i += pairRun * 2;
+        continue;
+      }
+    }
+
     let run = 1;
     while (i + run < lineStrings.length && lineStrings[i + run] === lineStrings[i]) {
       run += 1;
@@ -445,8 +462,50 @@ function applyCapoShapesToConcertPitch(
 }
 
 /**
+ * Converts pasted Ultimate Guitar HTML (e.g. from DevTools "Copy element") into
+ * clean ChordPro headers + [ch]...[/ch] text lines using pure JS (works in Node & Browser).
+ */
+function convertUgHtmlToText(html: string): string {
+  const headers: string[] = [];
+
+  const tuningMatch = html.match(/>Tuning:\s*<\/[^>]+>\s*<[^>]+>([^<]+)</i);
+  if (tuningMatch?.[1]) {
+    headers.push(`{tuning: ${decodeHtmlEntities(tuningMatch[1]).trim()}}`);
+  }
+
+  const keyMatch = html.match(/>Key:\s*<\/[^>]+>\s*<[^>]+>([^<]+)</i);
+  if (keyMatch?.[1]) {
+    headers.push(`{key: ${decodeHtmlEntities(keyMatch[1]).trim()}}`);
+  }
+
+  const capoMatch = html.match(/>Capo:\s*<\/[^>]+>\s*<[^>]+>([^<]+)</i);
+  if (capoMatch?.[1]) {
+    const capoNum = capoMatch[1].match(/(\d+)/);
+    if (capoNum?.[1]) {
+      headers.push(`{capo: ${capoNum[1]}}`);
+    }
+  }
+
+  const preMatch = html.match(/<pre\b[^>]*>([\s\S]*?)<\/pre>/i);
+  const bodyHtml = preMatch ? preMatch[1] : html;
+
+  const cleaned = bodyHtml
+    // Strip embedded noise elements such as `<div class="d8c-l">X</div>` or buttons
+    .replace(/<(?:div|button|svg|script|style)\b[^>]*>[\s\S]*?<\/(?:div|button|svg|script|style)>/gi, '')
+    // Preserve chords unambiguously with [ch]...[/ch]
+    .replace(/<span\b[^>]*data-name="([^"]+)"[^>]*>[\s\S]*?<\/span>/gi, '[ch]$1[/ch]')
+    // Convert block/line break tags to newlines if present
+    .replace(/<br\s*\/?>/gi, '\n')
+    // Strip remaining tags (e.g. lyric syllable spans)
+    .replace(/<[^>]+>/g, '');
+
+  const textBody = decodeHtmlEntities(cleaned).trim();
+  return headers.length > 0 ? `${headers.join('\n')}\n\n${textBody}` : textBody;
+}
+
+/**
  * Parses either an Ultimate Guitar .js-store JSON payload (including HTML-entity-encoded
- * data-content) or raw ChordPro / chords-over-lyrics text.
+ * data-content), pasted Ultimate Guitar HTML DOM, or raw ChordPro / chords-over-lyrics text.
  */
 export function parseUgOrTextImport(
   rawInput: string,
@@ -461,6 +520,24 @@ export function parseUgOrTextImport(
       sections: [],
       detectedFormat: 'chordpro-text',
       warnings: ['Bitte füge einen Text, ChordPro-Code oder ein UG-.js-store-JSON ein.'],
+    };
+  }
+
+  // Try detecting pasted Ultimate Guitar HTML DOM
+  if (
+    (trimmed.includes('<pre') && trimmed.includes('data-name=')) ||
+    (trimmed.includes('Capo:') && trimmed.includes('<span') && trimmed.includes('<pre'))
+  ) {
+    const converted = convertUgHtmlToText(trimmed);
+    const htmlResult = parseRawTextContent(converted, {}, warnings);
+    const finalHtmlResult = assumeCapoShapes
+      ? applyCapoShapesToConcertPitch(htmlResult.song, htmlResult.sections, warnings)
+      : htmlResult;
+
+    return {
+      ...finalHtmlResult,
+      detectedFormat: 'chordpro-text',
+      warnings,
     };
   }
 
