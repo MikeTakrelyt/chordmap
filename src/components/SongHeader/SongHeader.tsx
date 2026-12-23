@@ -12,6 +12,7 @@ import {
   Layers,
   Headphones,
   RotateCcw,
+  Cloud,
 } from 'lucide-react';
 import type {
   AudioSourceMode,
@@ -21,6 +22,7 @@ import type {
   Song,
   AudioLoop,
 } from '../../types/song';
+import type { SyncState } from '../../lib/gistSync';
 import type { SongPatternAnalysis } from '../../lib/patternAnalyzer';
 import { computeEffectiveKeys } from '../../lib/musicTheory';
 import { extractSpotifyTrackId, extractYouTubeVideoId } from '../../lib/mediaLinks';
@@ -41,6 +43,7 @@ interface SongHeaderProps {
   audioBarOpen: boolean;
   audioSource: AudioSourceMode;
   hasMp3: boolean;
+  syncState: SyncState;
   loopRequest: LoopRequest | null;
   spotifyAuthError: string | null;
   onClearSpotifyAuthError: () => void;
@@ -49,6 +52,7 @@ interface SongHeaderProps {
   metronomeMultiplier: 0.75 | 1;
   currentBeat: number;
   onOpenSidebar: () => void;
+  onOpenSync: () => void;
   onOpenCommandPalette: () => void;
   onEditSong: () => void;
   onDeleteSong: () => void;
@@ -98,6 +102,7 @@ export function SongHeader({
   audioBarOpen,
   audioSource,
   hasMp3,
+  syncState,
   loopRequest,
   spotifyAuthError,
   onClearSpotifyAuthError,
@@ -106,6 +111,7 @@ export function SongHeader({
   metronomeMultiplier,
   currentBeat,
   onOpenSidebar,
+  onOpenSync,
   onOpenCommandPalette,
   onEditSong,
   onDeleteSong,
@@ -167,6 +173,36 @@ export function SongHeader({
 
         {/* Right actions */}
         <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onOpenSync}
+            aria-label="Cloud Sync öffnen (GitHub Gist)"
+            title={
+              syncState === 'synced'
+                ? 'Cloud Sync: aktuell'
+                : syncState === 'syncing'
+                  ? 'Synchronisiere…'
+                  : syncState === 'error'
+                    ? 'Cloud Sync: Fehler – klicken zum Prüfen'
+                    : 'Cloud Sync einrichten'
+            }
+            className={`relative flex h-8 w-8 items-center justify-center rounded-lg border transition-colors ${
+              syncState === 'synced'
+                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                : syncState === 'error'
+                  ? 'border-red-500/40 bg-red-500/10 text-red-300 hover:bg-red-500/20'
+                  : 'border-studio-border bg-studio-bg text-slate-300 hover:border-studio-borderStrong hover:text-white'
+            }`}
+          >
+            <Cloud className={`h-3.5 w-3.5 ${syncState === 'syncing' ? 'animate-pulse text-amber-300' : ''}`} />
+            {syncState === 'synced' && (
+              <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-emerald-400" />
+            )}
+            {syncState === 'error' && (
+              <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-red-400" />
+            )}
+          </button>
+
           <button
             type="button"
             onClick={onToggleAudioBar}

@@ -39,6 +39,7 @@ export interface Song {
   tags?: string[];         // z. B. Setlist-Namen ("Coverband", "Gigs 2026")
   mastery: MasteryLevel;
   lastPracticedAt?: string;
+  updatedAt?: string;      // ISO-Zeitstempel für Konfliktfreien Cloud-Sync
   youtubeUrl?: string;     // Optionale YouTube-URL oder Video-ID für A/B-Section-Looper
   spotifyUrl?: string;     // Optionale Spotify-Track-URL oder URI für Spotify-Embed
   sections: SongSection[];

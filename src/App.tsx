@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Sparkles, Wand2, FileJson } from 'lucide-react';
+import { Plus, Sparkles, Wand2, FileJson, Cloud } from 'lucide-react';
 import type {
   AppSettings,
   AudioLoop,
@@ -27,6 +27,20 @@ import { extractSpotifyTrackId, extractYouTubeVideoId } from './lib/mediaLinks';
 import { handleSpotifyCallbackIfPresent } from './lib/spotifyAuth';
 import { decodeUgHashPayload } from './lib/ugBookmarklet';
 import { parseUgOrTextImport, type ImportResult } from './lib/ugImporter';
+import {
+  clearGistConfig,
+  connectAndSyncGist,
+  loadDeletedSongIds,
+  loadGistConfig,
+  performSmartSync,
+  pullOnlyFromGist,
+  pushOnlyToGist,
+  recordDeletedSongId,
+  saveGistConfig,
+  unmarkDeletedSongId,
+  type GistSyncConfig,
+  type SyncState,
+} from './lib/gistSync';
 import { Sidebar } from './components/Sidebar/Sidebar';
 import { SongHeader } from './components/SongHeader/SongHeader';
 import { SongDnaBar } from './components/SongDnaBar/SongDnaBar';
@@ -34,6 +48,7 @@ import { SectionGrid } from './components/SectionGrid/SectionGrid';
 import { WalkthroughQuiz } from './components/PracticeMode/WalkthroughQuiz';
 import { SongEditorModal, type EditorTab } from './components/Editor/SongEditorModal';
 import { JsonTransferModal } from './components/Editor/JsonTransferModal';
+import { CloudSyncModal } from './components/Sync/CloudSyncModal';
 import { CommandPalette } from './components/CommandPalette/CommandPalette';
 import { ShortcutsModal } from './components/CommandPalette/ShortcutsModal';
 import { ModalDialog } from './components/ModalDialog';
@@ -77,9 +92,23 @@ export function App() {
   const [editorInitialTab, setEditorInitialTab] = useState<EditorTab>('builder');
   const [prefilledImport, setPrefilledImport] = useState<ImportResult | null>(null);
   const [jsonModalOpen, setJsonModalOpen] = useState(false);
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+
+  // GitHub Gist Cloud Sync state
+  const [gistConfig, setGistConfig] = useState<GistSyncConfig | null>(() => loadGistConfig());
+  const [syncState, setSyncState] = useState<SyncState>(() =>
+    loadGistConfig() ? 'idle' : 'disconnected',
+  );
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncSummary, setSyncSummary] = useState<string | null>(null);
+  const songsRef = useRef<Song[]>(songs);
+  songsRef.current = songs;
+  const isApplyingRemoteSyncRef = useRef(false);
+  const syncInFlightRef = useRef(false);
+  const hasMountedSongsRef = useRef(false);
 
   // Audio / MP3 tracking
   const [audioSongIds, setAudioSongIds] = useState<Set<string>>(() => new Set());
@@ -278,14 +307,149 @@ export function App() {
     }
   }, []);
 
+  const applyRemoteSyncResult = useCallback((nextSongs: Song[]) => {
+    isApplyingRemoteSyncRef.current = true;
+    setSongs(nextSongs);
+    setSelectedSongId((curr) => {
+      if (curr && nextSongs.some((s) => s.id === curr)) return curr;
+      return nextSongs[0]?.id ?? '';
+    });
+    window.setTimeout(() => {
+      isApplyingRemoteSyncRef.current = false;
+    }, 0);
+  }, []);
+
+  const runSmartSyncInternal = useCallback(
+    async (cfg: GistSyncConfig) => {
+      if (syncInFlightRef.current) return;
+      syncInFlightRef.current = true;
+      setSyncState('syncing');
+      setSyncError(null);
+      try {
+        const res = await performSmartSync(cfg, songsRef.current, loadDeletedSongIds());
+        setGistConfig(res.config);
+        applyRemoteSyncResult(res.songs);
+        setSyncSummary(res.summary);
+        setSyncState('synced');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Synchronisation fehlgeschlagen.';
+        setSyncError(msg);
+        setSyncState('error');
+      } finally {
+        syncInFlightRef.current = false;
+      }
+    },
+    [applyRemoteSyncResult],
+  );
+
+  // Auto-sync once on startup when connected & autoSync enabled
+  useEffect(() => {
+    const initialCfg = loadGistConfig();
+    if (initialCfg?.token && initialCfg.autoSync) {
+      void runSmartSyncInternal(initialCfg);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Debounced auto-sync after local song changes
+  useEffect(() => {
+    if (!hasMountedSongsRef.current) {
+      hasMountedSongsRef.current = true;
+      return;
+    }
+    if (isApplyingRemoteSyncRef.current) return;
+    if (!gistConfig?.token || !gistConfig.autoSync) return;
+
+    const timer = window.setTimeout(() => {
+      void runSmartSyncInternal(gistConfig);
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [songs, gistConfig, runSmartSyncInternal]);
+
+  const handleConnectGist = useCallback(
+    async (token: string, explicitGistId?: string) => {
+      setSyncState('syncing');
+      setSyncError(null);
+      setSyncSummary(null);
+      try {
+        const res = await connectAndSyncGist(
+          token,
+          songsRef.current,
+          loadDeletedSongIds(),
+          explicitGistId,
+        );
+        setGistConfig(res.config);
+        applyRemoteSyncResult(res.songs);
+        setSyncSummary(res.summary);
+        setSyncState('synced');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Verbindung fehlgeschlagen.';
+        setSyncError(msg);
+        setSyncState('error');
+        throw err;
+      }
+    },
+    [applyRemoteSyncResult],
+  );
+
+  const handlePullFromGist = useCallback(async () => {
+    if (!gistConfig) return;
+    setSyncState('syncing');
+    setSyncError(null);
+    try {
+      const res = await pullOnlyFromGist(gistConfig);
+      setGistConfig(res.config);
+      applyRemoteSyncResult(res.songs);
+      setSyncSummary(res.summary);
+      setSyncState('synced');
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Laden fehlgeschlagen.');
+      setSyncState('error');
+    }
+  }, [gistConfig, applyRemoteSyncResult]);
+
+  const handlePushToGist = useCallback(async () => {
+    if (!gistConfig) return;
+    setSyncState('syncing');
+    setSyncError(null);
+    try {
+      const res = await pushOnlyToGist(gistConfig, songsRef.current, loadDeletedSongIds());
+      setGistConfig(res.config);
+      setSyncSummary(res.summary);
+      setSyncState('synced');
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Hochladen fehlgeschlagen.');
+      setSyncState('error');
+    }
+  }, [gistConfig]);
+
+  const handleToggleAutoSync = useCallback((enabled: boolean) => {
+    setGistConfig((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, autoSync: enabled };
+      saveGistConfig(next);
+      return next;
+    });
+  }, []);
+
+  const handleDisconnectGist = useCallback(() => {
+    clearGistConfig();
+    setGistConfig(null);
+    setSyncState('disconnected');
+    setSyncError(null);
+    setSyncSummary(null);
+  }, []);
+
   const handleCycleMastery = useCallback((songId: string) => {
+    const now = new Date().toISOString();
     setSongs((prev) =>
       prev.map((s) =>
         s.id === songId
           ? {
               ...s,
               mastery: MASTERY_CYCLE[s.mastery],
-              lastPracticedAt: new Date().toISOString(),
+              lastPracticedAt: now,
+              updatedAt: now,
             }
           : s,
       ),
@@ -295,10 +459,11 @@ export function App() {
   const handleUpdateMastery = useCallback(
     (level: MasteryLevel) => {
       if (!selectedSong) return;
+      const now = new Date().toISOString();
       setSongs((prev) =>
         prev.map((s) =>
           s.id === selectedSong.id
-            ? { ...s, mastery: level, lastPracticedAt: new Date().toISOString() }
+            ? { ...s, mastery: level, lastPracticedAt: now, updatedAt: now }
             : s,
         ),
       );
@@ -307,19 +472,22 @@ export function App() {
   );
 
   const handleSaveSong = useCallback((saved: Song) => {
+    const stamped: Song = { ...saved, updatedAt: new Date().toISOString() };
+    unmarkDeletedSongId(stamped.id);
     setSongs((prev) => {
-      const exists = prev.some((s) => s.id === saved.id);
+      const exists = prev.some((s) => s.id === stamped.id);
       if (exists) {
-        return prev.map((s) => (s.id === saved.id ? saved : s));
+        return prev.map((s) => (s.id === stamped.id ? stamped : s));
       }
-      return [saved, ...prev];
+      return [stamped, ...prev];
     });
-    setSelectedSongId(saved.id);
+    setSelectedSongId(stamped.id);
   }, []);
 
   const handleDeleteConfirmed = useCallback(() => {
     if (!selectedSong) return;
     const removedId = selectedSong.id;
+    recordDeletedSongId(removedId);
     void deleteSongAudio(removedId);
     setSongs((prev) => {
       const next = prev.filter((s) => s.id !== removedId);
@@ -335,27 +503,34 @@ export function App() {
   }, [selectedSong, selectedSongId]);
 
   const handleImportSongs = useCallback((imported: Song[], mode: 'merge' | 'replace') => {
+    const now = new Date().toISOString();
+    const stampedList = imported.map((s) => {
+      unmarkDeletedSongId(s.id);
+      return { ...s, updatedAt: s.updatedAt ?? now };
+    });
+
     if (mode === 'replace') {
-      setSongs(imported);
-      if (imported[0]) setSelectedSongId(imported[0].id);
+      setSongs(stampedList);
+      if (stampedList[0]) setSelectedSongId(stampedList[0].id);
       return;
     }
 
     setSongs((prev) => {
       const byId = new Map(prev.map((s) => [s.id, s]));
-      for (const s of imported) {
+      for (const s of stampedList) {
         byId.set(s.id, s);
       }
       return Array.from(byId.values());
     });
-    if (imported[0]) setSelectedSongId(imported[0].id);
+    if (stampedList[0]) setSelectedSongId(stampedList[0].id);
   }, []);
 
   const handleUpdateSongMedia = useCallback(
     (patch: { youtubeUrl?: string; spotifyUrl?: string }) => {
       if (!selectedSong) return;
+      const now = new Date().toISOString();
       setSongs((prev) =>
-        prev.map((s) => (s.id === selectedSong.id ? { ...s, ...patch } : s)),
+        prev.map((s) => (s.id === selectedSong.id ? { ...s, ...patch, updatedAt: now } : s)),
       );
     },
     [selectedSong],
@@ -364,11 +539,13 @@ export function App() {
   const handleSaveSectionLoop = useCallback(
     (sectionId: string, loop: AudioLoop) => {
       if (!selectedSong) return;
+      const now = new Date().toISOString();
       setSongs((prev) =>
         prev.map((s) =>
           s.id === selectedSong.id
             ? {
                 ...s,
+                updatedAt: now,
                 sections: s.sections.map((sec) =>
                   sec.id === sectionId ? { ...sec, audioLoop: loop } : sec,
                 ),
@@ -420,6 +597,7 @@ export function App() {
   const anyModalOpen =
     editorOpen ||
     jsonModalOpen ||
+    syncModalOpen ||
     commandOpen ||
     shortcutsOpen ||
     deleteConfirmOpen ||
@@ -521,6 +699,27 @@ export function App() {
               </p>
             </div>
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSyncError(null);
+              setSyncModalOpen(true);
+            }}
+            className="flex items-start gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-4 text-left transition-colors hover:border-emerald-400/60 hover:bg-emerald-500/15 sm:col-span-2"
+          >
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/20 text-emerald-300">
+              <Cloud className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-sm font-semibold text-white">
+                Songs vom PC laden (Cloud Sync · GitHub Gist)
+              </div>
+              <p className="mt-0.5 text-xs text-slate-300">
+                Verbinde dein privates GitHub Gist einmalig per Token – danach sind alle Songs auf PC, iPad und Smartphone synchron.
+              </p>
+            </div>
+          </button>
         </div>
 
         <SongEditorModal
@@ -541,6 +740,21 @@ export function App() {
           onClose={() => setJsonModalOpen(false)}
           onImportSongs={handleImportSongs}
         />
+
+        <CloudSyncModal
+          open={syncModalOpen}
+          config={gistConfig}
+          syncState={syncState}
+          lastError={syncError}
+          lastSummary={syncSummary}
+          onClose={() => setSyncModalOpen(false)}
+          onConnect={handleConnectGist}
+          onSyncNow={() => (gistConfig ? runSmartSyncInternal(gistConfig) : Promise.resolve())}
+          onPullOnly={handlePullFromGist}
+          onPushOnly={handlePushToGist}
+          onToggleAutoSync={handleToggleAutoSync}
+          onDisconnect={handleDisconnectGist}
+        />
       </div>
     );
   }
@@ -552,10 +766,15 @@ export function App() {
         selectedSongId={selectedSong.id}
         open={settings.sidebarOpen}
         audioSongIds={audioSongIds}
+        syncState={syncState}
         onCloseMobile={() => setSettings((prev) => ({ ...prev, sidebarOpen: false }))}
         onSelectSong={handleSelectSong}
         onCycleMastery={handleCycleMastery}
         onNewSong={() => openNewSongModal('builder')}
+        onOpenSync={() => {
+          setSyncError(null);
+          setSyncModalOpen(true);
+        }}
         onOpenJsonTransfer={() => setJsonModalOpen(true)}
         onOpenShortcuts={() => setShortcutsOpen(true)}
       />
@@ -575,6 +794,7 @@ export function App() {
           audioBarOpen={settings.audioBarOpen}
           audioSource={settings.audioSource}
           hasMp3={hasMp3ForActive}
+          syncState={syncState}
           loopRequest={loopRequest}
           spotifyAuthError={spotifyAuthError}
           onClearSpotifyAuthError={() => setSpotifyAuthError(null)}
@@ -583,6 +803,10 @@ export function App() {
           metronomeMultiplier={metronomeMultiplier}
           currentBeat={currentBeat}
           onOpenSidebar={() => setSettings((prev) => ({ ...prev, sidebarOpen: true }))}
+          onOpenSync={() => {
+            setSyncError(null);
+            setSyncModalOpen(true);
+          }}
           onOpenCommandPalette={() => setCommandOpen(true)}
           onEditSong={() => {
             setEditingSong(selectedSong);
@@ -697,6 +921,22 @@ export function App() {
         selectedSong={selectedSong}
         onClose={() => setJsonModalOpen(false)}
         onImportSongs={handleImportSongs}
+      />
+
+      {/* GitHub Gist Cloud Sync */}
+      <CloudSyncModal
+        open={syncModalOpen}
+        config={gistConfig}
+        syncState={syncState}
+        lastError={syncError}
+        lastSummary={syncSummary}
+        onClose={() => setSyncModalOpen(false)}
+        onConnect={handleConnectGist}
+        onSyncNow={() => (gistConfig ? runSmartSyncInternal(gistConfig) : Promise.resolve())}
+        onPullOnly={handlePullFromGist}
+        onPushOnly={handlePushToGist}
+        onToggleAutoSync={handleToggleAutoSync}
+        onDisconnect={handleDisconnectGist}
       />
 
       {/* Command Palette (Ctrl+K) */}

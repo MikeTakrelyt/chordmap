@@ -7,8 +7,10 @@ import {
   PanelLeftClose,
   Music,
   X,
+  Cloud,
 } from 'lucide-react';
 import type { MasteryLevel, Song } from '../../types/song';
+import type { SyncState } from '../../lib/gistSync';
 import { analyzeSongPatterns } from '../../lib/patternAnalyzer';
 import { extractSpotifyTrackId, extractYouTubeVideoId } from '../../lib/mediaLinks';
 
@@ -17,10 +19,12 @@ interface SidebarProps {
   selectedSongId: string;
   open: boolean;
   audioSongIds: Set<string>;
+  syncState: SyncState;
   onCloseMobile: () => void;
   onSelectSong: (id: string) => void;
   onCycleMastery: (id: string) => void;
   onNewSong: () => void;
+  onOpenSync: () => void;
   onOpenJsonTransfer: () => void;
   onOpenShortcuts: () => void;
 }
@@ -54,10 +58,12 @@ export function Sidebar({
   selectedSongId,
   open,
   audioSongIds,
+  syncState,
   onCloseMobile,
   onSelectSong,
   onCycleMastery,
   onNewSong,
+  onOpenSync,
   onOpenJsonTransfer,
   onOpenShortcuts,
 }: SidebarProps) {
@@ -341,7 +347,22 @@ export function Sidebar({
             <Plus className="h-3.5 w-3.5" />
             Neuer Song / Import
           </button>
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenSync}
+              className={`flex items-center justify-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                syncState === 'synced'
+                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20'
+                  : syncState === 'error'
+                    ? 'border-red-500/40 bg-red-500/10 text-red-200 hover:bg-red-500/20'
+                    : 'border-studio-border bg-studio-bg text-slate-300 hover:border-studio-borderStrong hover:text-white'
+              }`}
+              title="Cloud Sync (GitHub Gist)"
+            >
+              <Cloud className="h-3 w-3 shrink-0" />
+              <span>Sync</span>
+            </button>
             <button
               type="button"
               onClick={onOpenJsonTransfer}
@@ -356,7 +377,7 @@ export function Sidebar({
               className="flex items-center justify-center gap-1 rounded-md border border-studio-border bg-studio-bg px-2 py-1 text-[11px] font-medium text-slate-300 transition-colors hover:border-studio-borderStrong hover:text-white"
             >
               <Keyboard className="h-3 w-3" />
-              Keys (?)
+              Keys
             </button>
           </div>
         </div>
